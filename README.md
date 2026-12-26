@@ -18,33 +18,47 @@ EdgeBench runs repeatable benchmark suites against local inference servers (star
 
 ## Status
 
-Milestone 2 complete: declarative JSON suite runner, isolated cold-load timing, deterministic micro-evaluations (no LLM judge), CSV/JSON/Markdown/LaTeX `booktabs` exports, and print-clean matplotlib plots are implemented. Initial baseline results from the Apple M2 Air (8 GB) are checked in under [`results/`](results/).
+Milestone 3 complete: controlled quantization study (`Qwen2.5-1.5B` in `Q4_K_M` vs `Q8_0`, plus `dolphin-mistral:latest` `7B Q4_0`) executed on Apple M2 Air (8 GB), artifacts exported under [`results/`](results/), `Dockerfile` added, and 2-page LaTeX technical report compiled at [`docs/EdgeBench_Technical_Report.pdf`](docs/EdgeBench_Technical_Report.pdf).
 
-## Initial baseline results (Apple M2 Air, 8 GB, Ollama 0.35.0)
+## Controlled M2 Air results (`configs/m3_quant_pareto.json`)
 
-Generated from [`configs/m2_air_baseline.json`](configs/m2_air_baseline.json) (run `9bdaddc49531`, seed `42`, `temperature=0`, `max_tokens=96`, `eval_max_tokens=64`, `cooldown=3s`):
+Hardware: Apple M2 (8 logical cores, 8192 MB unified RAM, fanless, macOS 27.3), Ollama 0.35.0, Python 3.12.15, `seed=42`, `temperature=0.0`, `max_tokens=128`, `eval_max_tokens=192`, `cooldown=5s`, `n=6` requests per stage.
 
 | Model | Quant | Stage | OK/Total | Cold Load (ms) | TTFT p50 (ms) | Decode (tok/s) | E2E p95 (ms) | RAM Peak (MB) | Swap Δ (MB) | Eval |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `dolphin-mistral:latest` | `Q4_0` | `c1` | 4/4 | 4682.9 | 285.3 | 18.76 | 5859.4 | 6506 | +325.7 | 3/10 |
-| `dolphin-mistral:latest` | `Q4_0` | `c2` | 4/4 | 4682.9 | 5748.7 | 17.00 | 11834.1 | 6468 | -215.7 | 3/10 |
+| `qwen2.5:1.5b` | `Q4_K_M` | `c1` | 6/6 | 1815.8 | 45.4 | 61.94 | 2148.7 | 4962 | 0.0 | 4/10 |
+| `qwen2.5:1.5b` | `Q4_K_M` | `c2` | 6/6 | 1815.8 | 1477.5 | 61.59 | 3919.7 | 4879 | 0.0 | 4/10 |
+| `qwen2.5:1.5b-instruct-q8_0` | `Q8_0` | `c1` | 6/6 | 22180.0 | 51.4 | 45.71 | 3041.4 | 5744 | 0.0 | 6/10 |
+| `qwen2.5:1.5b-instruct-q8_0` | `Q8_0` | `c2` | 6/6 | 22180.0 | 2107.2 | 46.68 | 5583.9 | 5489 | 0.0 | 6/10 |
+| `dolphin-mistral:latest` | `Q4_0` | `c1` | 6/6 | 4660.3 | 206.9 | 18.05 | 7737.3 | 6484 | +320.2 | 5/10 |
+| `dolphin-mistral:latest` | `Q4_0` | `c2` | 6/6 | 4660.3 | 6824.7 | 18.67 | 13878.5 | 6322 | -63.1 | 5/10 |
 
-![EdgeBench latency and RAM tradeoff figure](results/tradeoffs.png)
+![EdgeBench latency, RAM, and eval tradeoff figure](results/tradeoffs.png)
 
-Key observations from this baseline:
+Key findings:
 
-- **Queueing cliff at `c2`:** moving from 1 to 2 concurrent requests increased TTFT p50 from 285.3 ms to 5748.7 ms (20.2x) and E2E p95 from 5.86 s to 11.83 s (2.0x), while decode throughput dropped 9.4% (18.76 to 17.00 tok/s).
-- **Memory pressure:** loading the 3.83 GB `Q4_0` model pushed peak system RAM to 6506 MB / 8192 MB with +325.7 MB swap growth during `c1`.
-- **Cold-load gap:** the isolated warm-cache reload took 4.68 s (the very first uncached disk load earlier in exploration took 22.57 s).
-- **Eval note (`3/10`):** `dolphin-mistral:latest` passed `algo_big_o`, `paging_tlb`, and `logic_trans`. It failed arithmetic (`303` vs `323`, `2047` vs `987`), affirmed the consequent on `logic_converse`, and misformatted JSON extraction. Two verbose math prompts (`littles_law`, `kv_mem_mb`) truncated at `eval_max_tokens=64`, so raising `eval_max_tokens` is queued for the multi-model quantization sweep.
+- **Quantization tradeoff (`Qwen2.5-1.5B`):** `Q4_K_M` runs 1.35x faster decode than `Q8_0` (61.94 vs 45.71 tok/s) and uses 782 MB less peak RAM (4962 vs 5744 MB), with 0.0 MB swap growth on both. `Q8_0` wins accuracy (`6/10` vs `4/10`), fixing `logic_trans` and strict JSON integer typing (`8080` vs `"8080"`).
+- **8 GB memory wall (`7B` vs `1.5B`):** `dolphin-mistral:latest` pushed RAM to 6484 MB / 8192 MB, grew swap by +320.2 MB during `c1`, and decoded 3.43x slower than `qwen2.5:1.5b` (`Q4_K_M`).
+- **Queueing cliff at `c2`:** moving from 1 to 2 concurrent requests increased TTFT p50 by 32.5x (`qwen2.5 Q4_K_M`), 41.0x (`qwen2.5 Q8_0`), and 33.0x (`dolphin Q4_0`) while per-model decode rate stayed nearly flat.
+- **Cold-load caveat:** `Q8_0` took 22.18 s on its very first load right after `ollama pull` (cold page cache and Metal shader compilation); `dolphin-mistral` had already loaded earlier in the session (4.66 s).
+- **Token-budget check:** raising `eval_max_tokens` from 64 (M2 pilot) to 192 recovered two truncated math answers on `dolphin-mistral`, lifting it from 3/10 to 5/10.
+
+Full write-up: [docs/EdgeBench_Technical_Report.pdf](docs/EdgeBench_Technical_Report.pdf) (source: [docs/report.tex](docs/report.tex)).
 
 ## Quickstart
 
 ```bash
 uv sync --dev
 uv run edgebench probe
-uv run edgebench suite configs/m2_air_baseline.json
-uv run edgebench report --db results/raw/edgebench.db --out-dir results --plot
+uv run edgebench suite configs/m3_quant_pareto.json --db results/raw/m3_quant_pareto.db
+uv run edgebench report --db results/raw/m3_quant_pareto.db --out-dir results --plot
+```
+
+Docker:
+
+```bash
+docker build -t edgebench .
+docker run --rm edgebench --help
 ```
 
 Run checks:

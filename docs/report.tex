@@ -1,0 +1,117 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=0.65in,top=0.7in,bottom=0.68in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    urlcolor=black,
+    citecolor=black
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small EdgeBench Technical Report}
+\fancyhead[R]{\small Apple M2 Air (8 GB) Quantization Study}
+\fancyfoot[C]{\small Page \thepage\ of \pageref{LastDocPage}}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0.5pt}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3.5pt}
+\setlength{\tabcolsep}{4.5pt}
+
+\title{\textbf{EdgeBench: Latency, Memory Pressure, and Accuracy\\Tradeoffs of Quantized Local LLMs on 8 GB Apple Silicon}}
+\author{Bhargav Kumar Saha\\
+\small B.E. Computer Science and Engineering, VTU Belagavi\\
+\small \texttt{bhargavsah2026@gmail.com} \quad|\quad \url{https://github.com/bhargav59/EdgeBench}}
+\date{\small 26 December 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-1.2em}
+
+\small
+\begin{abstract}
+\noindent Local language model deployments on consumer laptops are frequently evaluated using single-request mean throughput, which hides cold-start overhead, queueing delay under concurrency, and OS swap growth. This report introduces \textbf{EdgeBench}, an open-source Python benchmarking harness that captures monotonic streaming latencies (TTFT, TPOT, end-to-end percentiles), periodic CPU/RAM/swap telemetry, and deterministic accuracy checks with zero LLM-judge variance. We evaluate three model configurations on a fanless Apple M2 MacBook Air with 8 GB unified memory under Ollama~0.35.0: a controlled quantization pair on the same architecture (\texttt{qwen2.5:1.5b} in \texttt{Q4\_K\_M} versus \texttt{Q8\_0}) and a larger 7B baseline (\texttt{dolphin-mistral:latest} in \texttt{Q4\_0}). On this hardware, moving from \texttt{Q8\_0} to \texttt{Q4\_K\_M} on Qwen2.5-1.5B increases decode speed by 1.35$\times$ (45.71 to 61.94~tok/s) and saves 782~MB of peak RAM, while dropping deterministic micro-eval accuracy from 6/10 to 4/10. Scaling to 7B triggers +320.2~MB of swap growth and a 33.0$\times$ TTFT queueing cliff when concurrency rises from 1 to 2.
+\end{abstract}
+
+\section{System Design and Measurement Controls}
+
+EdgeBench separates data collection, storage, and analysis into small typed Python modules backed by Pydantic schemas and SQLite WAL persistence (\texttt{runs}, \texttt{requests}, \texttt{telemetry}, and \texttt{eval\_results} tables). All experimental controls are declared in checked-in JSON suite configs (\texttt{configs/m3\_quant\_pareto.json}):
+
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+    \item \textbf{Monotonic timing:} every request records elapsed time via \texttt{time.perf\_counter\_ns()}. Time to first token (TTFT) marks the first non-empty streamed token; time per output token (TPOT) spans the decode window after the first token.
+    \item \textbf{Warmup and cold-load isolation:} each run executes an optional cold-load call after evicting the model (\texttt{keep\_alive=0}) followed by an unmeasured warmup request. Neither enters steady-state latency percentiles.
+    \item \textbf{Deterministic decoding:} all stages pin \texttt{temperature=0.0}, \texttt{seed=42}, \texttt{max\_tokens=128}, \texttt{eval\_max\_tokens=192}, and a 5~s cooldown between stages to limit thermal carryover on the fanless chassis.
+    \item \textbf{Host telemetry:} a background coroutine samples CPU load, virtual memory usage, and macOS swap deltas (\texttt{sysctl -n vm.swapusage}) every 250~ms throughout each measured stage.
+    \item \textbf{Deterministic micro-evaluations:} ten tasks spanning integer arithmetic, queueing math (Little's Law), cache/complexity recall, propositional logic, and strict JSON extraction are graded purely via regex and JSON parsing. Failed requests are never silently discarded.
+\end{itemize}
+
+\section{Experimental Setup}
+
+Experiments ran on an Apple M2 MacBook Air (8 logical cores, 8192~MB unified RAM, fanless enclosure, macOS~27.3, arm64) with Python~3.12.15 and Ollama~0.35.0. Each model completed 6 measured requests per concurrency level (\texttt{c1}, \texttt{c2}), drawn cyclically from three fixed prompts (virtual memory paging, sorted-list merge implementation, and Little's Law calculation). Run identifiers recorded in SQLite are \texttt{45dcecb4f224} (\texttt{qwen2.5:1.5b}), \texttt{6aa0f0553ea9} (\texttt{qwen2.5:1.5b-instruct-q8\_0}), and \texttt{9f42767cdc76} (\texttt{dolphin-mistral:latest}).
+
+\section{Results}
+
+Table~\ref{tab:edgebench-m3} summarizes the controlled suite output exported directly from SQLite via \texttt{edgebench report}. Every stage achieved 6/6 successful requests. Figure~\ref{fig:tradeoffs} shows the corresponding latency, peak memory, and micro-eval panels.
+
+\begin{table}[htbp]
+\centering
+\caption{Controlled Apple M2 Air (8 GB) suite results (\texttt{configs/m3\_quant\_pareto.json}, seed~42).}
+\label{tab:edgebench-m3}
+\small
+\begin{tabular}{llrrrrrrr}
+\toprule
+Model & Quant & Stage & Cold (ms) & TTFT p50 & tok/s & E2E p95 & RAM (MB) & Eval \\
+\midrule
+\texttt{qwen2.5:1.5b} & \texttt{Q4\_K\_M} & c1 & 1815.8 & 45.4 & 61.94 & 2148.7 & 4962 & 4/10 \\
+\texttt{qwen2.5:1.5b} & \texttt{Q4\_K\_M} & c2 & 1815.8 & 1477.5 & 61.59 & 3919.7 & 4879 & 4/10 \\
+\texttt{qwen2.5:1.5b-instruct-q8\_0} & \texttt{Q8\_0} & c1 & 22180.0 & 51.4 & 45.71 & 3041.4 & 5744 & 6/10 \\
+\texttt{qwen2.5:1.5b-instruct-q8\_0} & \texttt{Q8\_0} & c2 & 22180.0 & 2107.2 & 46.68 & 5583.9 & 5489 & 6/10 \\
+\texttt{dolphin-mistral:latest} & \texttt{Q4\_0} & c1 & 4660.3 & 206.9 & 18.05 & 7737.3 & 6484 & 5/10 \\
+\texttt{dolphin-mistral:latest} & \texttt{Q4\_0} & c2 & 4660.3 & 6824.7 & 18.67 & 13878.5 & 6322 & 5/10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{../results/tradeoffs.png}
+\vspace{-0.4em}
+\caption{Three-panel comparison exported by EdgeBench: decode throughput vs.\ TTFT p50 (left), peak system RAM per stage (center), and deterministic micro-eval accuracy (right).}
+\label{fig:tradeoffs}
+\end{figure}
+
+\section{Analysis}
+
+\textbf{Quantization effect at fixed architecture (Qwen2.5-1.5B).} Keeping model size and family constant isolates the cost of 4-bit versus 8-bit weights. \texttt{Q4\_K\_M} delivers 1.35$\times$ higher decode throughput at \texttt{c1} (61.94 vs.\ 45.71~tok/s), 1.42$\times$ lower E2E p95 latency (2148.7 vs.\ 3041.4~ms), and 782~MB lower peak system RAM (4962 vs.\ 5744~MB). Neither variant grew swap (0.0~MB delta across all stages). Accuracy shifted in the opposite direction: \texttt{Q8\_0} solved 6/10 checks while \texttt{Q4\_K\_M} solved 4/10, losing \texttt{logic\_trans} and emitting the port number as a quoted string (\texttt{"8080"}) instead of an integer in \texttt{json\_extract\_1}.
+
+\textbf{Parameter scale and unified-memory pressure.} Scaling from 1.5B to the 3.83~GB 7B model (\texttt{dolphin-mistral}, \texttt{Q4\_0}) pushed peak RAM to 6484~MB out of 8192~MB and triggered +320.2~MB of OS swap growth during \texttt{c1} (followed by $-63.1$~MB reclamation during \texttt{c2}). Steady-state decode speed fell to 18.05~tok/s (3.43$\times$ slower than Qwen2.5-1.5B \texttt{Q4\_K\_M}).
+
+\textbf{Concurrency queueing cliffs.} Single-GPU serial request handling under Ollama amplifies head-of-line blocking as latency grows. Raising concurrency from 1 to 2 increased TTFT p50 by 32.5$\times$ on Qwen2.5-1.5B \texttt{Q4\_K\_M} (45.4 to 1477.5~ms), 41.0$\times$ on \texttt{Q8\_0} (51.4 to 2107.2~ms), and 33.0$\times$ on Dolphin-Mistral (206.9 to 6824.7~ms), even though decode throughput remained nearly flat within each model.
+
+\textbf{Token-budget validation.} An earlier pilot with \texttt{eval\_max\_tokens=64} scored \texttt{dolphin-mistral:latest} at 3/10 because verbose arithmetic steps truncated before the final integer. Raising \texttt{eval\_max\_tokens} to 192 recovered both \texttt{littles\_law} and \texttt{kv\_mem\_mb}, bringing accuracy to 5/10. Remaining errors were genuine reasoning or formatting failures (such as computing $17 \times 19 = 303$ and affirming the consequent on \texttt{logic\_converse}).
+
+\section{Limitations and Future Work}
+
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+    \item \textbf{Cold-load cache state:} \texttt{qwen2.5:1.5b-instruct-q8\_0} recorded a 22.18~s cold load because this suite executed its first load after download (cold OS page cache and Metal kernel initialization), whereas \texttt{dolphin-mistral:latest} had already run earlier in the session (4.66~s). Repeating cold loads across fresh reboots or clearing caches is needed for strict disk-to-GPU comparisons.
+    \item \textbf{Sample size:} six requests per stage characterize medians and gross queueing shifts; tighter p99 confidence intervals require longer runs ($n \ge 30$).
+    \item \textbf{Small eval set and single backend:} ten deterministic checks expose obvious regressions without substituting for MMLU or GSM8K. Future work adds a llama.cpp/MLX backend adapter and sustained multi-minute decode runs to quantify fanless thermal throttling.
+\end{itemize}
+
+\vspace{-0.4em}
+\section{Reproducibility}
+
+Repository: \url{https://github.com/bhargav59/EdgeBench}. Clone and rerun checks with \texttt{uv sync {-}{-}dev \&\& uv run pytest}, reproduce the suite with \texttt{uv run edgebench suite configs/m3\_quant\_pareto.json}, and regenerate all tables and Figure~\ref{fig:tradeoffs} with \texttt{uv run edgebench report {-}{-}out-dir results {-}{-}plot}.
+
+\label{LastDocPage}
+\end{document}
