@@ -6,8 +6,12 @@
 \toprule
 Model & Quant & Stage & Cold (ms) & TTFT p50 & tok/s & E2E p95 & RAM (MB) & Eval \\
 \midrule
-dolphin-mistral:latest & Q4\_0 & c1 & 4682.9 & 285.3 & 18.76 & 5859.4 & 6506 & 3/10 \\
-dolphin-mistral:latest & Q4\_0 & c2 & 4682.9 & 5748.7 & 17.00 & 11834.1 & 6468 & 3/10 \\
+dolphin-mistral:latest & Q4\_0 & c1 & 4660.3 & 206.9 & 18.05 & 7737.3 & 6484 & 5/10 \\
+dolphin-mistral:latest & Q4\_0 & c2 & 4660.3 & 6824.7 & 18.67 & 13878.5 & 6322 & 5/10 \\
+qwen2.5:1.5b-instruct-q8\_0 & Q8\_0 & c1 & 22180.0 & 51.4 & 45.71 & 3041.4 & 5744 & 6/10 \\
+qwen2.5:1.5b-instruct-q8\_0 & Q8\_0 & c2 & 22180.0 & 2107.2 & 46.68 & 5583.9 & 5489 & 6/10 \\
+qwen2.5:1.5b & Q4\_K\_M & c1 & 1815.8 & 45.4 & 61.94 & 2148.7 & 4962 & 4/10 \\
+qwen2.5:1.5b & Q4\_K\_M & c2 & 1815.8 & 1477.5 & 61.59 & 3919.7 & 4879 & 4/10 \\
 \bottomrule
 \end{tabular}
 \end{table}
