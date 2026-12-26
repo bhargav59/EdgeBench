@@ -18,7 +18,7 @@ EdgeBench runs repeatable benchmark suites against local inference servers (star
 
 ## Status
 
-Milestone 3 complete: controlled quantization study (`Qwen2.5-1.5B` in `Q4_K_M` vs `Q8_0`, plus `dolphin-mistral:latest` `7B Q4_0`) executed on Apple M2 Air (8 GB), artifacts exported under [`results/`](results/), `Dockerfile` added, and 2-page LaTeX technical report compiled at [`docs/EdgeBench_Technical_Report.pdf`](docs/EdgeBench_Technical_Report.pdf).
+Milestone 4 complete: controlled quantization study (`Qwen2.5-1.5B` in `Q4_K_M` vs `Q8_0`, plus `dolphin-mistral:latest` `7B Q4_0`) and sustained zero-cooldown drift profiler (`edgebench drift`) executed on Apple M2 Air (8 GB). Artifacts live under [`results/`](results/), `Dockerfile` is checked in, and the LaTeX technical report is compiled at [`docs/EdgeBench_Technical_Report.pdf`](docs/EdgeBench_Technical_Report.pdf).
 
 ## Controlled M2 Air results (`configs/m3_quant_pareto.json`)
 
@@ -45,6 +45,15 @@ Key findings:
 
 Full write-up: [docs/EdgeBench_Technical_Report.pdf](docs/EdgeBench_Technical_Report.pdf) (source: [docs/report.tex](docs/report.tex)).
 
+## Sustained zero-cooldown drift (`edgebench drift`, run `cba5e7091e46`)
+
+24 back-to-back generations on `qwen2.5:1.5b` (`Q4_K_M`, `max_tokens=192`, zero cooldown, `79.55 s` continuous run, `24/24 ok`):
+
+- First quartile vs last quartile decode speed: `58.24` → `58.22 tok/s` (`-0.05%`), OLS slope `-0.34 tok/s/min`, no `pmset -g therm` warnings.
+- Transient swap correlation: peak RAM reached `4102.6 MB` and swap stepped up `+74.9 MB` around `t ≈ 75 s`, coinciding with a single-iteration dip to `55.1 tok/s` before recovery to `58.6 tok/s`.
+
+![EdgeBench sustained decode and memory drift figure](results/drift.png)
+
 ## Quickstart
 
 ```bash
@@ -52,6 +61,7 @@ uv sync --dev
 uv run edgebench probe
 uv run edgebench suite configs/m3_quant_pareto.json --db results/raw/m3_quant_pareto.db
 uv run edgebench report --db results/raw/m3_quant_pareto.db --out-dir results --plot
+uv run edgebench drift --model qwen2.5:1.5b --iterations 24 --db results/raw/m4_drift.db --out-dir results
 ```
 
 Docker:

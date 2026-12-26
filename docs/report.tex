@@ -100,18 +100,31 @@ Model & Quant & Stage & Cold (ms) & TTFT p50 & tok/s & E2E p95 & RAM (MB) & Eval
 
 \textbf{Token-budget validation.} An earlier pilot with \texttt{eval\_max\_tokens=64} scored \texttt{dolphin-mistral:latest} at 3/10 because verbose arithmetic steps truncated before the final integer. Raising \texttt{eval\_max\_tokens} to 192 recovered both \texttt{littles\_law} and \texttt{kv\_mem\_mb}, bringing accuracy to 5/10. Remaining errors were genuine reasoning or formatting failures (such as computing $17 \times 19 = 303$ and affirming the consequent on \texttt{logic\_converse}).
 
+\clearpage
+\section{Sustained Decode and Memory Drift}
+
+To test whether fanless passive cooling degrades throughput under continuous load, we ran 24 back-to-back generations on \texttt{qwen2.5:1.5b} (\texttt{Q4\_K\_M}, \texttt{max\_tokens=192}, zero cooldown, run \texttt{cba5e7091e46}) over 79.55~s. All 24 requests succeeded. Mean decode throughput stayed flat between the first quartile (58.24~tok/s) and the last quartile (58.22~tok/s, $-0.05\%$), with an ordinary least-squares trend of $-0.34$~tok/s/min and no \texttt{pmset -g therm} warnings.
+
+Figure~\ref{fig:drift} highlights an instructive transient event: peak system RAM reached 4102.6~MB and macOS grew swap by +74.9~MB near $t \approx 75$~s. In the same second, decode throughput dipped briefly from 59.3 to 55.1~tok/s before recovering to 58.6~tok/s on the final iteration.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{../results/drift.png}
+\caption{Sustained zero-cooldown run (\texttt{qwen2.5:1.5b}, \texttt{Q4\_K\_M}, 24 iterations): measured decode rate with OLS trend (left) and RAM/swap telemetry (right). Swap step-up near $t \approx 75$~s aligns with the transient dip at 55.1~tok/s.}
+\label{fig:drift}
+\end{figure}
+
 \section{Limitations and Future Work}
 
 \begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
     \item \textbf{Cold-load cache state:} \texttt{qwen2.5:1.5b-instruct-q8\_0} recorded a 22.18~s cold load because this suite executed its first load after download (cold OS page cache and Metal kernel initialization), whereas \texttt{dolphin-mistral:latest} had already run earlier in the session (4.66~s). Repeating cold loads across fresh reboots or clearing caches is needed for strict disk-to-GPU comparisons.
-    \item \textbf{Sample size:} six requests per stage characterize medians and gross queueing shifts; tighter p99 confidence intervals require longer runs ($n \ge 30$).
-    \item \textbf{Small eval set and single backend:} ten deterministic checks expose obvious regressions without substituting for MMLU or GSM8K. Future work adds a llama.cpp/MLX backend adapter and sustained multi-minute decode runs to quantify fanless thermal throttling.
+    \item \textbf{Sample size and drift horizon:} six requests per stage characterize medians and gross queueing shifts, and the 80~s drift run captures transient swap pressure without testing multi-minute steady-state thermal equilibrium. Tighter p99 intervals require longer runs ($n \ge 30$).
+    \item \textbf{Small eval set and single backend:} ten deterministic checks expose obvious regressions without substituting for MMLU or GSM8K. Future work adds a llama.cpp/MLX backend adapter for direct engine comparisons.
 \end{itemize}
 
-\vspace{-0.4em}
 \section{Reproducibility}
 
-Repository: \url{https://github.com/bhargav59/EdgeBench}. Clone and rerun checks with \texttt{uv sync {-}{-}dev \&\& uv run pytest}, reproduce the suite with \texttt{uv run edgebench suite configs/m3\_quant\_pareto.json}, and regenerate all tables and Figure~\ref{fig:tradeoffs} with \texttt{uv run edgebench report {-}{-}out-dir results {-}{-}plot}.
+Repository: \url{https://github.com/bhargav59/EdgeBench}. Clone and rerun checks with \texttt{uv sync {-}{-}dev \&\& uv run pytest}, reproduce the quantization suite with \texttt{uv run edgebench suite configs/m3\_quant\_pareto.json}, run the drift test with \texttt{uv run edgebench drift {-}{-}model qwen2.5:1.5b {-}{-}iterations 24}, and regenerate tables and Figure~\ref{fig:tradeoffs} with \texttt{uv run edgebench report {-}{-}out-dir results {-}{-}plot}.
 
 \label{LastDocPage}
 \end{document}
