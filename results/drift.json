@@ -1,0 +1,239 @@
+{
+  "summary": {
+    "run_id": "cba5e7091e46",
+    "model": "qwen2.5:1.5b",
+    "quantization_level": "Q4_K_M",
+    "iterations": 24,
+    "succeeded": 24,
+    "failed": 0,
+    "duration_s": 79.547,
+    "tok_per_s_slope_per_min": -0.342,
+    "tok_per_s_first_q_mean": 58.242,
+    "tok_per_s_last_q_mean": 58.215,
+    "tok_per_s_change_pct": -0.05,
+    "ttft_first_q_ms": 35.065,
+    "ttft_last_q_ms": 23.291,
+    "ram_peak_mb": 4102.59,
+    "swap_delta_mb": 74.87
+  },
+  "elapsed_seconds": [
+    3.369,
+    6.669,
+    10.044,
+    13.389,
+    16.686,
+    20.008,
+    23.286,
+    26.565,
+    29.846,
+    33.108,
+    36.399,
+    39.69,
+    42.979,
+    46.271,
+    49.63,
+    52.897,
+    56.191,
+    59.579,
+    62.886,
+    66.163,
+    69.461,
+    72.719,
+    76.235,
+    79.547
+  ],
+  "iterations": [
+    {
+      "index": 0,
+      "elapsed_s": 3.369,
+      "success": true,
+      "ttft_ms": 89.724,
+      "decode_tok_per_s": 58.601,
+      "total_latency_ms": 3369.137
+    },
+    {
+      "index": 1,
+      "elapsed_s": 6.669,
+      "success": true,
+      "ttft_ms": 24.419,
+      "decode_tok_per_s": 58.652,
+      "total_latency_ms": 3299.712
+    },
+    {
+      "index": 2,
+      "elapsed_s": 10.044,
+      "success": true,
+      "ttft_ms": 21.982,
+      "decode_tok_per_s": 57.315,
+      "total_latency_ms": 3375.129
+    },
+    {
+      "index": 3,
+      "elapsed_s": 13.389,
+      "success": true,
+      "ttft_ms": 22.523,
+      "decode_tok_per_s": 57.871,
+      "total_latency_ms": 3344.256
+    },
+    {
+      "index": 4,
+      "elapsed_s": 16.686,
+      "success": true,
+      "ttft_ms": 25.236,
+      "decode_tok_per_s": 58.727,
+      "total_latency_ms": 3296.765
+    },
+    {
+      "index": 5,
+      "elapsed_s": 20.008,
+      "success": true,
+      "ttft_ms": 26.504,
+      "decode_tok_per_s": 58.285,
+      "total_latency_ms": 3322.736
+    },
+    {
+      "index": 6,
+      "elapsed_s": 23.286,
+      "success": true,
+      "ttft_ms": 23.948,
+      "decode_tok_per_s": 59.047,
+      "total_latency_ms": 3277.174
+    },
+    {
+      "index": 7,
+      "elapsed_s": 26.565,
+      "success": true,
+      "ttft_ms": 21.323,
+      "decode_tok_per_s": 58.971,
+      "total_latency_ms": 3279.221
+    },
+    {
+      "index": 8,
+      "elapsed_s": 29.846,
+      "success": true,
+      "ttft_ms": 23.179,
+      "decode_tok_per_s": 58.99,
+      "total_latency_ms": 3281.458
+    },
+    {
+      "index": 9,
+      "elapsed_s": 33.108,
+      "success": true,
+      "ttft_ms": 21.89,
+      "decode_tok_per_s": 59.321,
+      "total_latency_ms": 3261.654
+    },
+    {
+      "index": 10,
+      "elapsed_s": 36.399,
+      "success": true,
+      "ttft_ms": 22.184,
+      "decode_tok_per_s": 58.769,
+      "total_latency_ms": 3291.188
+    },
+    {
+      "index": 11,
+      "elapsed_s": 39.69,
+      "success": true,
+      "ttft_ms": 23.772,
+      "decode_tok_per_s": 58.821,
+      "total_latency_ms": 3290.329
+    },
+    {
+      "index": 12,
+      "elapsed_s": 42.979,
+      "success": true,
+      "ttft_ms": 22.911,
+      "decode_tok_per_s": 58.86,
+      "total_latency_ms": 3288.573
+    },
+    {
+      "index": 13,
+      "elapsed_s": 46.271,
+      "success": true,
+      "ttft_ms": 22.149,
+      "decode_tok_per_s": 58.768,
+      "total_latency_ms": 3292.205
+    },
+    {
+      "index": 14,
+      "elapsed_s": 49.63,
+      "success": true,
+      "ttft_ms": 24.305,
+      "decode_tok_per_s": 57.66,
+      "total_latency_ms": 3358.792
+    },
+    {
+      "index": 15,
+      "elapsed_s": 52.897,
+      "success": true,
+      "ttft_ms": 23.277,
+      "decode_tok_per_s": 59.292,
+      "total_latency_ms": 3266.242
+    },
+    {
+      "index": 16,
+      "elapsed_s": 56.191,
+      "success": true,
+      "ttft_ms": 24.899,
+      "decode_tok_per_s": 58.786,
+      "total_latency_ms": 3294.12
+    },
+    {
+      "index": 17,
+      "elapsed_s": 59.579,
+      "success": true,
+      "ttft_ms": 24.086,
+      "decode_tok_per_s": 57.206,
+      "total_latency_ms": 3387.553
+    },
+    {
+      "index": 18,
+      "elapsed_s": 62.886,
+      "success": true,
+      "ttft_ms": 24.863,
+      "decode_tok_per_s": 58.548,
+      "total_latency_ms": 3307.389
+    },
+    {
+      "index": 19,
+      "elapsed_s": 66.163,
+      "success": true,
+      "ttft_ms": 22.226,
+      "decode_tok_per_s": 59.043,
+      "total_latency_ms": 3276.623
+    },
+    {
+      "index": 20,
+      "elapsed_s": 69.461,
+      "success": true,
+      "ttft_ms": 21.923,
+      "decode_tok_per_s": 58.67,
+      "total_latency_ms": 3298.14
+    },
+    {
+      "index": 21,
+      "elapsed_s": 72.719,
+      "success": true,
+      "ttft_ms": 22.774,
+      "decode_tok_per_s": 59.374,
+      "total_latency_ms": 3258.469
+    },
+    {
+      "index": 22,
+      "elapsed_s": 76.235,
+      "success": true,
+      "ttft_ms": 21.513,
+      "decode_tok_per_s": 55.095,
+      "total_latency_ms": 3515.239
+    },
+    {
+      "index": 23,
+      "elapsed_s": 79.547,
+      "success": true,
+      "ttft_ms": 26.45,
+      "decode_tok_per_s": 58.559,
+      "total_latency_ms": 3311.741
+    }
+  ]
+}
