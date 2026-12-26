@@ -13,9 +13,18 @@ from rich.console import Console
 from rich.table import Table
 
 from edgebench import __version__
+from edgebench.config import load_suite_config
 from edgebench.hardware import collect_host_info
 from edgebench.ollama import DEFAULT_OLLAMA_URL, OllamaClient
-from edgebench.runner import run_sweep
+from edgebench.report import (
+    build_report_rows,
+    export_csv,
+    export_json,
+    export_latex,
+    export_markdown,
+    export_tradeoff_plot,
+)
+from edgebench.runner import run_suite, run_sweep
 from edgebench.store import SQLiteStore
 
 app = typer.Typer(
@@ -148,6 +157,14 @@ def run(
         typer.Option("--json-out", help="Optional path to export structured summary JSON."),
     ] = None,
     ollama_url: str = typer.Option(DEFAULT_OLLAMA_URL, help="Ollama server base URL."),
+    measure_cold_load: Annotated[
+        bool,
+        typer.Option("--cold-load", help="Evict model first and time an isolated cold load."),
+    ] = False,
+    run_evals: Annotated[
+        bool,
+        typer.Option("--evals", help="Run deterministic micro-eval tasks after sweeps."),
+    ] = False,
     notes: str = typer.Option("", "--notes", help="Optional experiment note."),
 ) -> None:
     """Run a seeded streaming inference sweep and save results to SQLite."""
@@ -170,6 +187,8 @@ def run(
                     max_tokens=max_tokens,
                     seed=seed,
                     cooldown_s=cooldown,
+                    measure_cold_load=measure_cold_load,
+                    run_evals=run_evals,
                     notes=notes,
                 )
         return (bench_run.model_dump(mode="json"), [s.model_dump() for s in summaries])
@@ -241,6 +260,77 @@ def runs(
             f"{row['succeeded'] or 0}/{row['measured_requests'] or 0}",
         )
     console.print(table)
+
+
+@app.command()
+def suite(
+    config_path: Annotated[
+        Path,
+        typer.Argument(help="Path to a JSON suite configuration file."),
+    ],
+    db_path: Annotated[
+        Path,
+        typer.Option("--db", help="SQLite output database path."),
+    ] = Path("results/raw/edgebench.db"),
+    ollama_url: str = typer.Option(DEFAULT_OLLAMA_URL, help="Ollama server base URL."),
+) -> None:
+    """Run a declarative multi-model suite defined by a JSON config file."""
+    cfg = load_suite_config(config_path)
+
+    async def _execute() -> list[tuple[str, str, int]]:
+        async with OllamaClient(base_url=ollama_url) as client:
+            ok, _ = await client.health()
+            if not ok:
+                console.print(f"Ollama server unreachable at {ollama_url}", style="bold")
+                raise typer.Exit(code=1)
+            with SQLiteStore(db_path) as store:
+                outputs = await run_suite(config=cfg, client=client, store=store)
+        return [(run.run_id, run.model, len(sums)) for run, sums in outputs]
+
+    completed = asyncio.run(_execute())
+    console.print(f"Completed suite '{cfg.name}' ({len(completed)} run(s)) -> {db_path}")
+    for run_id, model_name, stage_count in completed:
+        console.print(f"  - {run_id}: {model_name} ({stage_count} stage(s))")
+
+
+@app.command()
+def report(
+    db_path: Annotated[
+        Path,
+        typer.Option("--db", help="SQLite database path."),
+    ] = Path("results/raw/edgebench.db"),
+    out_dir: Annotated[
+        Path,
+        typer.Option("--out-dir", help="Output directory for exported tables and plot."),
+    ] = Path("results"),
+    plot: Annotated[
+        bool,
+        typer.Option("--plot", help="Render monochrome latency/memory tradeoff PNG."),
+    ] = True,
+) -> None:
+    """Export stored runs to JSON, CSV, Markdown, LaTeX booktabs, and PNG plot."""
+    if not db_path.exists():
+        console.print(f"No database found at {db_path}")
+        raise typer.Exit(code=1)
+
+    with SQLiteStore(db_path) as store:
+        rows = build_report_rows(store)
+
+    if not rows:
+        console.print("No measured stages found to export.")
+        raise typer.Exit(code=1)
+
+    written = [
+        export_json(rows, out_dir / "summary.json"),
+        export_csv(rows, out_dir / "summary.csv"),
+        export_markdown(rows, out_dir / "summary.md"),
+        export_latex(rows, out_dir / "summary.tex"),
+    ]
+    if plot:
+        written.append(export_tradeoff_plot(rows, out_dir / "tradeoffs.png"))
+
+    for item in written:
+        console.print(f"Wrote {item}")
 
 
 if __name__ == "__main__":
