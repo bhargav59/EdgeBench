@@ -116,7 +116,7 @@ class OllamaClient:
         )
         resp.raise_for_status()
 
-    async def generate_stream(
+    async def _generate_stream_impl(
         self,
         *,
         run_id: str,
@@ -131,13 +131,10 @@ class OllamaClient:
         temperature: float = 0.0,
         is_warmup: bool = False,
         keep_alive: str = "5m",
-    ) -> RequestRecord:
-        """Stream one generation request and measure TTFT, TPOT, and throughput.
-
-        For reasoning models that emit ``thinking`` chunks before ``response`` text,
-        TTFT marks the first non-empty generated token of either field so time to
-        first token reflects actual generation start rather than final-answer delay.
-        """
+        think: bool | None = None,
+        collect_text: bool = False,
+    ) -> tuple[RequestRecord, str]:
+        """Stream one generation request and optionally collect response text."""
         payload: dict[str, Any] = {
             "model": model,
             "prompt": prompt,
@@ -149,6 +146,8 @@ class OllamaClient:
                 "num_predict": max_tokens,
             },
         }
+        if think is not None:
+            payload["think"] = think
 
         start_ns = time.perf_counter_ns()
         first_token_ns: int | None = None
@@ -158,6 +157,7 @@ class OllamaClient:
         eval_duration_ns: int | None = None
         chunk_tokens = 0
         error_msg: str | None = None
+        response_parts: list[str] = []
 
         try:
             async with self._client.stream("POST", "/api/generate", json=payload) as resp:
@@ -182,11 +182,15 @@ class OllamaClient:
                             error_msg = f"Ollama error: {event['error']}"
                             break
 
-                        emitted = bool(event.get("response")) or bool(event.get("thinking"))
+                        resp_chunk = event.get("response")
+                        think_chunk = event.get("thinking")
+                        emitted = bool(resp_chunk) or bool(think_chunk)
                         if emitted:
                             if first_token_ns is None:
                                 first_token_ns = time.perf_counter_ns()
                             chunk_tokens += 1
+                            if collect_text and isinstance(resp_chunk, str):
+                                response_parts.append(resp_chunk)
 
                         if event.get("done"):
                             if isinstance(event.get("prompt_eval_count"), int):
@@ -204,36 +208,43 @@ class OllamaClient:
 
         end_ns = time.perf_counter_ns()
         total_latency_ms = round((end_ns - start_ns) / _NS_PER_MS, 3)
+        full_text = "".join(response_parts)
 
         if error_msg is not None:
-            return RequestRecord(
-                run_id=run_id,
-                stage=stage,
-                prompt_id=prompt_id,
-                request_index=request_index,
-                concurrency=concurrency,
-                is_warmup=is_warmup,
-                success=False,
-                error=error_msg,
-                total_latency_ms=total_latency_ms,
-                prompt_tokens=prompt_tokens,
-                output_tokens=output_tokens,
+            return (
+                RequestRecord(
+                    run_id=run_id,
+                    stage=stage,
+                    prompt_id=prompt_id,
+                    request_index=request_index,
+                    concurrency=concurrency,
+                    is_warmup=is_warmup,
+                    success=False,
+                    error=error_msg,
+                    total_latency_ms=total_latency_ms,
+                    prompt_tokens=prompt_tokens,
+                    output_tokens=output_tokens,
+                ),
+                full_text,
             )
 
         resolved_output_tokens = output_tokens if output_tokens is not None else chunk_tokens
         if first_token_ns is None and resolved_output_tokens == 0:
-            return RequestRecord(
-                run_id=run_id,
-                stage=stage,
-                prompt_id=prompt_id,
-                request_index=request_index,
-                concurrency=concurrency,
-                is_warmup=is_warmup,
-                success=False,
-                error="Empty generation returned by backend",
-                total_latency_ms=total_latency_ms,
-                prompt_tokens=prompt_tokens,
-                output_tokens=0,
+            return (
+                RequestRecord(
+                    run_id=run_id,
+                    stage=stage,
+                    prompt_id=prompt_id,
+                    request_index=request_index,
+                    concurrency=concurrency,
+                    is_warmup=is_warmup,
+                    success=False,
+                    error="Empty generation returned by backend",
+                    total_latency_ms=total_latency_ms,
+                    prompt_tokens=prompt_tokens,
+                    output_tokens=0,
+                ),
+                full_text,
             )
 
         ttft_ms = (
@@ -253,20 +264,94 @@ class OllamaClient:
             client_decode_ns,
         )
 
-        return RequestRecord(
+        return (
+            RequestRecord(
+                run_id=run_id,
+                stage=stage,
+                prompt_id=prompt_id,
+                request_index=request_index,
+                concurrency=concurrency,
+                is_warmup=is_warmup,
+                success=True,
+                ttft_ms=ttft_ms,
+                tpot_ms=tpot_ms,
+                total_latency_ms=total_latency_ms,
+                prompt_tokens=prompt_tokens,
+                output_tokens=resolved_output_tokens,
+                decode_tok_per_s=decode_tok_per_s,
+                backend_load_ms=_ns_to_ms(load_duration_ns),
+                backend_eval_ms=_ns_to_ms(eval_duration_ns),
+            ),
+            full_text,
+        )
+
+    async def generate_stream(
+        self,
+        *,
+        run_id: str,
+        stage: str,
+        prompt_id: str,
+        request_index: int,
+        concurrency: int,
+        model: str,
+        prompt: str,
+        max_tokens: int = 128,
+        seed: int = 42,
+        temperature: float = 0.0,
+        is_warmup: bool = False,
+        keep_alive: str = "5m",
+        think: bool | None = None,
+    ) -> RequestRecord:
+        """Stream one generation request and measure TTFT, TPOT, and throughput.
+
+        For reasoning models that emit ``thinking`` chunks before ``response`` text,
+        TTFT marks the first non-empty generated token of either field so time to
+        first token reflects actual generation start rather than final-answer delay.
+        """
+        record, _ = await self._generate_stream_impl(
             run_id=run_id,
             stage=stage,
             prompt_id=prompt_id,
             request_index=request_index,
             concurrency=concurrency,
+            model=model,
+            prompt=prompt,
+            max_tokens=max_tokens,
+            seed=seed,
+            temperature=temperature,
             is_warmup=is_warmup,
-            success=True,
-            ttft_ms=ttft_ms,
-            tpot_ms=tpot_ms,
-            total_latency_ms=total_latency_ms,
-            prompt_tokens=prompt_tokens,
-            output_tokens=resolved_output_tokens,
-            decode_tok_per_s=decode_tok_per_s,
-            backend_load_ms=_ns_to_ms(load_duration_ns),
-            backend_eval_ms=_ns_to_ms(eval_duration_ns),
+            keep_alive=keep_alive,
+            think=think,
+            collect_text=False,
+        )
+        return record
+
+    async def generate_eval(
+        self,
+        *,
+        run_id: str,
+        prompt_id: str,
+        request_index: int,
+        model: str,
+        prompt: str,
+        max_tokens: int = 96,
+        seed: int = 42,
+        temperature: float = 0.0,
+        think: bool | None = None,
+    ) -> tuple[RequestRecord, str]:
+        """Run one micro-eval prompt and return ``(record, response_text)``."""
+        return await self._generate_stream_impl(
+            run_id=run_id,
+            stage="eval",
+            prompt_id=prompt_id,
+            request_index=request_index,
+            concurrency=1,
+            model=model,
+            prompt=prompt,
+            max_tokens=max_tokens,
+            seed=seed,
+            temperature=temperature,
+            is_warmup=True,
+            think=think,
+            collect_text=True,
         )

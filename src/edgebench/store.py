@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from edgebench.models import BenchmarkRun, RequestRecord, TelemetrySample
+from edgebench.models import BenchmarkRun, EvalResult, RequestRecord, TelemetrySample
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -57,6 +57,19 @@ CREATE TABLE IF NOT EXISTS telemetry (
 );
 
 CREATE INDEX IF NOT EXISTS idx_telemetry_run_stage ON telemetry(run_id, stage);
+
+CREATE TABLE IF NOT EXISTS eval_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+    task_id TEXT NOT NULL,
+    category TEXT NOT NULL,
+    passed INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    latency_ms REAL NOT NULL,
+    response_preview TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_eval_results_run ON eval_results(run_id);
 """
 
 
@@ -174,12 +187,51 @@ class SQLiteStore:
         )
         self._conn.commit()
 
+    def insert_eval_results(self, results: Sequence[EvalResult]) -> None:
+        """Bulk insert deterministic micro-evaluation results."""
+        if not results:
+            return
+        self._conn.executemany(
+            """
+            INSERT INTO eval_results (
+                run_id, task_id, category, passed, reason, latency_ms, response_preview
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    r.run_id,
+                    r.task_id,
+                    r.category,
+                    int(r.passed),
+                    r.reason,
+                    r.latency_ms,
+                    r.response_preview,
+                )
+                for r in results
+            ],
+        )
+        self._conn.commit()
+
+    def get_run_eval_results(self, run_id: str) -> list[EvalResult]:
+        """Fetch all micro-evaluation rows belonging to ``run_id``."""
+        rows = self._conn.execute(
+            """
+            SELECT run_id, task_id, category, passed, reason, latency_ms, response_preview
+            FROM eval_results
+            WHERE run_id = ?
+            ORDER BY id ASC
+            """,
+            (run_id,),
+        ).fetchall()
+        return [EvalResult(**{**dict(row), "passed": bool(row["passed"])}) for row in rows]
+
     def list_runs(self, limit: int = 20) -> list[dict[str, Any]]:
         """Return recent runs ordered newest first."""
         rows = self._conn.execute(
             """
-            SELECT r.run_id, r.started_at_utc, r.backend, r.model,
-                   r.quantization_level,
+            SELECT r.run_id, r.started_at_utc, r.backend, r.backend_version, r.model,
+                   r.model_digest, r.quantization_level, r.host_json, r.config_json, r.notes,
                    COUNT(CASE WHEN req.is_warmup = 0 THEN 1 END) AS measured_requests,
                    SUM(
                        CASE WHEN req.is_warmup = 0 AND req.success = 1 THEN 1 ELSE 0 END

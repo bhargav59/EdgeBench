@@ -1,4 +1,4 @@
-"""Async benchmark sweep runner with warmup exclusion and telemetry sampling."""
+"""Async benchmark sweep runner with cold-load, warmup, telemetry, and evals."""
 
 from __future__ import annotations
 
@@ -10,8 +10,10 @@ from collections.abc import Sequence
 
 import psutil
 
+from edgebench.config import SuiteConfig
+from edgebench.evals import DEFAULT_EVAL_TASKS, EvalTask, score_task
 from edgebench.hardware import collect_host_info, sample_telemetry
-from edgebench.models import BenchmarkRun, RequestRecord, StageSummary, TelemetrySample
+from edgebench.models import BenchmarkRun, EvalResult, RequestRecord, StageSummary, TelemetrySample
 from edgebench.ollama import OllamaClient
 from edgebench.stats import summarize_stage
 from edgebench.store import SQLiteStore
@@ -53,14 +55,19 @@ async def run_sweep(
     requests_per_stage: int = 3,
     warmup_requests: int = 1,
     max_tokens: int = 128,
+    eval_max_tokens: int = 96,
     seed: int = 42,
     temperature: float = 0.0,
     cooldown_s: float = 2.0,
     telemetry_interval_s: float = 0.25,
+    measure_cold_load: bool = False,
+    run_evals: bool = False,
+    think: bool | None = None,
     prompts: Sequence[tuple[str, str]] = DEFAULT_PROMPTS,
+    eval_tasks: Sequence[EvalTask] = DEFAULT_EVAL_TASKS,
     notes: str = "",
 ) -> tuple[BenchmarkRun, list[StageSummary]]:
-    """Execute warmup and concurrency stages, persisting raw logs to SQLite."""
+    """Execute optional cold-load, warmup, concurrency stages, and micro-evals."""
     if not concurrency_levels or any(c < 1 for c in concurrency_levels):
         raise ValueError("concurrency_levels must contain positive integers")
     if requests_per_stage < 1:
@@ -87,10 +94,14 @@ async def run_sweep(
         "requests_per_stage": requests_per_stage,
         "warmup_requests": warmup_requests,
         "max_tokens": max_tokens,
+        "eval_max_tokens": eval_max_tokens,
         "seed": seed,
         "temperature": temperature,
         "cooldown_s": cooldown_s,
         "telemetry_interval_s": telemetry_interval_s,
+        "measure_cold_load": measure_cold_load,
+        "run_evals": run_evals,
+        "think": think,
         "prompt_ids": [pid for pid, _ in prompts],
     }
     run = BenchmarkRun(
@@ -105,6 +116,26 @@ async def run_sweep(
         notes=notes,
     )
     store.create_run(run)
+
+    # Optional isolated cold-load measurement after evicting model from memory.
+    if measure_cold_load:
+        with contextlib.suppress(Exception):
+            await client.unload_model(model)
+        cold_record = await client.generate_stream(
+            run_id=run_id,
+            stage="cold_load",
+            prompt_id="cold_ping",
+            request_index=0,
+            concurrency=1,
+            model=model,
+            prompt="Reply with OK.",
+            max_tokens=8,
+            seed=seed,
+            temperature=temperature,
+            is_warmup=True,
+            think=think,
+        )
+        store.insert_requests([cold_record])
 
     # Warmup stage runs sequentially and is excluded from steady-state percentiles.
     warmup_records: list[RequestRecord] = []
@@ -122,6 +153,7 @@ async def run_sweep(
             seed=seed,
             temperature=temperature,
             is_warmup=True,
+            think=think,
         )
         warmup_records.append(record)
     store.insert_requests(warmup_records)
@@ -159,6 +191,7 @@ async def run_sweep(
                     seed=seed,
                     temperature=temperature,
                     is_warmup=False,
+                    think=think,
                 )
 
         try:
@@ -173,4 +206,69 @@ async def run_sweep(
         store.insert_telemetry(samples)
         summaries.append(summarize_stage(stage_name, concurrency, records, samples))
 
+    if run_evals:
+        eval_results: list[EvalResult] = []
+        for idx, task in enumerate(eval_tasks):
+            rec, text = await client.generate_eval(
+                run_id=run_id,
+                prompt_id=task.task_id,
+                request_index=idx,
+                model=model,
+                prompt=task.prompt,
+                max_tokens=eval_max_tokens,
+                seed=seed,
+                temperature=temperature,
+                think=think,
+            )
+            if not rec.success:
+                passed, reason = False, rec.error or "request failed"
+            else:
+                passed, reason = score_task(task, text)
+            eval_results.append(
+                EvalResult(
+                    run_id=run_id,
+                    task_id=task.task_id,
+                    category=task.category,
+                    passed=passed,
+                    reason=reason,
+                    latency_ms=rec.total_latency_ms,
+                    response_preview=text.strip()[:120],
+                )
+            )
+        store.insert_eval_results(eval_results)
+
     return run, summaries
+
+
+async def run_suite(
+    *,
+    config: SuiteConfig,
+    client: OllamaClient,
+    store: SQLiteStore,
+) -> list[tuple[BenchmarkRun, list[StageSummary]]]:
+    """Execute a declarative multi-model suite config sequentially."""
+    outputs: list[tuple[BenchmarkRun, list[StageSummary]]] = []
+    for idx, model in enumerate(config.models):
+        if idx > 0 and config.cooldown_s > 0:
+            await asyncio.sleep(config.cooldown_s)
+        outputs.append(
+            await run_sweep(
+                client=client,
+                store=store,
+                model=model,
+                concurrency_levels=config.concurrency_levels,
+                requests_per_stage=config.requests_per_stage,
+                warmup_requests=config.warmup_requests,
+                max_tokens=config.max_tokens,
+                eval_max_tokens=config.eval_max_tokens,
+                seed=config.seed,
+                temperature=config.temperature,
+                cooldown_s=config.cooldown_s,
+                telemetry_interval_s=config.telemetry_interval_s,
+                measure_cold_load=config.measure_cold_load,
+                run_evals=config.run_evals,
+                think=config.think,
+                notes=f"suite:{config.name} {config.notes}".strip(),
+            )
+        )
+    return outputs

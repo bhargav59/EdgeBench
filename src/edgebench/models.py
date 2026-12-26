@@ -68,6 +68,18 @@ class RequestRecord(BaseModel):
     backend_eval_ms: float | None = Field(default=None, ge=0)
 
 
+class EvalResult(BaseModel):
+    """Outcome of a single deterministic micro-evaluation task."""
+
+    run_id: str
+    task_id: str
+    category: str
+    passed: bool
+    reason: str
+    latency_ms: float = Field(ge=0)
+    response_preview: str = ""
+
+
 class StageSummary(BaseModel):
     """Aggregated latency, error-rate, and telemetry metrics for one benchmark stage."""
 
