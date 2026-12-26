@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+results/raw/
+.git/
+.agents/
+.specify/
+_bmad/
+_bmad-output/
+skills-lock.json
+.bmad-*.toml
+*.db
+*.sqlite*

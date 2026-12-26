@@ -1,0 +1,20 @@
+{
+  "name": "m3_quant_pareto",
+  "models": [
+    "qwen2.5:1.5b",
+    "qwen2.5:1.5b-instruct-q8_0",
+    "dolphin-mistral:latest"
+  ],
+  "concurrency_levels": [1, 2],
+  "requests_per_stage": 6,
+  "warmup_requests": 1,
+  "max_tokens": 128,
+  "eval_max_tokens": 192,
+  "seed": 42,
+  "temperature": 0.0,
+  "cooldown_s": 5.0,
+  "telemetry_interval_s": 0.25,
+  "measure_cold_load": true,
+  "run_evals": true,
+  "notes": "Controlled Q4_K_M vs Q8_0 quantization comparison on Qwen2.5-1.5B plus 7B Q4_0 reference (Apple M2 Air 8 GB)."
+}

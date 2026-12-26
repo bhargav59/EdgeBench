@@ -200,16 +200,24 @@ def export_tradeoff_plot(rows: list[dict[str, Any]], path: str | Path) -> Path:
         }
     )
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4.2), facecolor="#FFFFFF")
-
-    labels = [f"{r['model'].split(':')[0]} ({r['stage']})" for r in rows]
+    labels: list[str] = []
+    for r in rows:
+        base = str(r["model"]).split(":")[0].replace("-mistral", "")
+        quant = str(r.get("quantization_level") or "-")
+        labels.append(f"{base} {quant} ({r['stage']})")
     ttfts = [float(r["ttft_p50_ms"] or 0.0) for r in rows]
     toks = [float(r["decode_tok_per_s_mean"] or 0.0) for r in rows]
     rams = [float(r["ram_peak_mb"] or 0.0) for r in rows]
+    evals = [
+        float(r["eval_accuracy"]) * 100.0 if r.get("eval_accuracy") is not None else 0.0
+        for r in rows
+    ]
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(13.5, 4.3), facecolor="#FFFFFF")
 
     x_mid = (min(ttfts) + max(ttfts)) / 2.0 if ttfts else 0.0
     markers = ["o", "s", "^", "D", "v", "P"]
-    for idx, (label, x, y) in enumerate(zip(labels, ttfts, toks, strict=True)):
+    for idx, (row, label, x, y) in enumerate(zip(rows, labels, ttfts, toks, strict=True)):
         ax1.scatter(
             [x],
             [y],
@@ -221,15 +229,18 @@ def export_tradeoff_plot(rows: list[dict[str, Any]], path: str | Path) -> Path:
             zorder=3,
         )
         align_right = len(ttfts) > 1 and x > x_mid
+        is_c1 = str(row["stage"]) == "c1"
+        y_off = 9 if is_c1 else -13
+        x_off = -6 if align_right else 6
         ax1.annotate(
             label,
             (x, y),
-            xytext=(-7 if align_right else 7, 7),
+            xytext=(x_off, y_off),
             textcoords="offset points",
             ha="right" if align_right else "left",
-            fontsize=8,
+            fontsize=7.2,
         )
-    ax1.margins(x=0.18, y=0.22)
+    ax1.margins(x=0.22, y=0.22)
     ax1.set_title("Decode Throughput vs TTFT p50", fontsize=10, fontweight="bold")
     ax1.set_xlabel("TTFT p50 (ms)")
     ax1.set_ylabel("Decode Throughput (tok/s)")
@@ -238,10 +249,18 @@ def export_tradeoff_plot(rows: list[dict[str, Any]], path: str | Path) -> Path:
     x_pos = list(range(len(labels)))
     ax2.bar(x_pos, rams, color="#D9D9D9", edgecolor="#000000", linewidth=0.9, zorder=3)
     ax2.set_xticks(x_pos)
-    ax2.set_xticklabels(labels, rotation=20, ha="right", fontsize=8)
+    ax2.set_xticklabels(labels, rotation=28, ha="right", fontsize=7.2)
     ax2.set_title("Peak System RAM per Stage", fontsize=10, fontweight="bold")
     ax2.set_ylabel("RAM Peak (MB)")
     ax2.grid(True, axis="y", linestyle="--", linewidth=0.5, color="#BFBFBF", zorder=0)
+
+    ax3.bar(x_pos, evals, color="#FFFFFF", edgecolor="#000000", linewidth=0.9, hatch="//", zorder=3)
+    ax3.set_xticks(x_pos)
+    ax3.set_xticklabels(labels, rotation=28, ha="right", fontsize=7.2)
+    ax3.set_ylim(0, 105)
+    ax3.set_title("Deterministic Micro-Eval Accuracy", fontsize=10, fontweight="bold")
+    ax3.set_ylabel("Accuracy (%)")
+    ax3.grid(True, axis="y", linestyle="--", linewidth=0.5, color="#BFBFBF", zorder=0)
 
     fig.tight_layout()
     out = Path(path)
