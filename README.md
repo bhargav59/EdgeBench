@@ -18,19 +18,28 @@ EdgeBench runs repeatable benchmark suites against local inference servers (star
 
 ## Status
 
-Initial repository setup and methodology draft complete. Implementation is in progress; benchmark results will be added only after seeded runs finish and can be reproduced from checked-in configs.
+Milestone 1 complete: host/swap probe, Ollama streaming client, SQLite telemetry store, concurrency runner, CLI, and unit tests are implemented. Checked-in benchmark tables will be added after seeded multi-model runs finish.
 
 ## Test hardware baseline
 
 - Apple M2, 8 GB unified memory, fanless chassis (macOS)
 - Local backend: Ollama (`dolphin-mistral:latest`, `qwen3.5:4b`, `nomic-embed-text:latest` planned as initial local suite)
 
-## Quickstart (development)
+## Quickstart
 
 ```bash
 uv sync --dev
-uv run pytest
+uv run edgebench probe
+uv run edgebench run --model qwen3.5:4b --concurrency 1,2 --requests 3 --warmup 1 --max-tokens 128
+uv run edgebench runs
+```
+
+Run checks:
+
+```bash
 uv run ruff check .
+uv run ruff format --check .
+uv run pytest
 ```
 
 See [docs/methodology.md](docs/methodology.md) for measurement definitions and experimental controls.
