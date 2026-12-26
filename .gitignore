@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# Data & raw local benchmark dumps
+results/raw/
+*.db
+*.sqlite
+*.sqlite3
+
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Local AI development scaffolding (kept locally, excluded from public repo)
+.agents/
+.specify/
+_bmad/
+_bmad-output/
+skills-lock.json
+.bmad-*.toml
