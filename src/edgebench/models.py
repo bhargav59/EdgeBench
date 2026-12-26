@@ -80,6 +80,26 @@ class EvalResult(BaseModel):
     response_preview: str = ""
 
 
+class DriftSummary(BaseModel):
+    """Sustained decode drift metrics across back-to-back iterations."""
+
+    run_id: str
+    model: str
+    quantization_level: str | None = None
+    iterations: int = Field(ge=0)
+    succeeded: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    duration_s: float = Field(ge=0)
+    tok_per_s_slope_per_min: float | None = None
+    tok_per_s_first_q_mean: float | None = None
+    tok_per_s_last_q_mean: float | None = None
+    tok_per_s_change_pct: float | None = None
+    ttft_first_q_ms: float | None = None
+    ttft_last_q_ms: float | None = None
+    ram_peak_mb: float | None = None
+    swap_delta_mb: float | None = None
+
+
 class StageSummary(BaseModel):
     """Aggregated latency, error-rate, and telemetry metrics for one benchmark stage."""
 

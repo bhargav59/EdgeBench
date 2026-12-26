@@ -8,7 +8,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from edgebench.stats import summarize_stage
+from edgebench.models import DriftSummary, RequestRecord, TelemetrySample
+from edgebench.stats import linear_slope, summarize_stage
 from edgebench.store import SQLiteStore
 
 CSV_COLUMNS = (
@@ -261,6 +262,93 @@ def export_tradeoff_plot(rows: list[dict[str, Any]], path: str | Path) -> Path:
     ax3.set_title("Deterministic Micro-Eval Accuracy", fontsize=10, fontweight="bold")
     ax3.set_ylabel("Accuracy (%)")
     ax3.grid(True, axis="y", linestyle="--", linewidth=0.5, color="#BFBFBF", zorder=0)
+
+    fig.tight_layout()
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=200, facecolor="#FFFFFF", bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def export_drift_plot(
+    *,
+    elapsed_seconds: list[float],
+    records: list[RequestRecord],
+    samples: list[TelemetrySample],
+    summary: DriftSummary,
+    path: str | Path,
+) -> Path:
+    """Render a monochrome two-panel sustained decode and memory time-series plot."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams.update(
+        {
+            "font.family": "serif",
+            "axes.edgecolor": "#000000",
+            "axes.linewidth": 0.8,
+            "text.color": "#000000",
+            "xtick.color": "#000000",
+            "ytick.color": "#000000",
+        }
+    )
+
+    xs = [
+        t
+        for t, r in zip(elapsed_seconds, records, strict=True)
+        if r.success and r.decode_tok_per_s is not None
+    ]
+    ys = [
+        float(r.decode_tok_per_s) for r in records if r.success and r.decode_tok_per_s is not None
+    ]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.5, 3.9), facecolor="#FFFFFF")
+
+    ax1.plot(xs, ys, color="#000000", marker="o", markersize=4, linewidth=1.1, label="Measured")
+    slope_per_s = linear_slope(xs, ys)
+    if slope_per_s is not None and len(xs) >= 2:
+        x_mean = sum(xs) / len(xs)
+        y_mean = sum(ys) / len(ys)
+        intercept = y_mean - slope_per_s * x_mean
+        slope_label = (
+            f"OLS trend ({summary.tok_per_s_slope_per_min:+.2f} tok/s/min)"
+            if summary.tok_per_s_slope_per_min is not None
+            else "OLS trend"
+        )
+        ax1.plot(
+            [xs[0], xs[-1]],
+            [slope_per_s * xs[0] + intercept, slope_per_s * xs[-1] + intercept],
+            color="#555555",
+            linestyle="--",
+            linewidth=1.1,
+            label=slope_label,
+        )
+    ax1.set_title(
+        f"Sustained Decode Rate ({summary.model}, {summary.quantization_level or '-'})",
+        fontsize=9.5,
+        fontweight="bold",
+    )
+    ax1.set_xlabel("Elapsed Time (s)")
+    ax1.set_ylabel("Decode Throughput (tok/s)")
+    ax1.grid(True, linestyle="--", linewidth=0.5, color="#BFBFBF")
+    ax1.legend(fontsize=7.5, frameon=True, edgecolor="#BFBFBF")
+
+    if samples:
+        t0 = samples[0].ts_mono_ns
+        tx = [(s.ts_mono_ns - t0) / 1_000_000_000.0 for s in samples]
+        ram_y = [s.ram_used_mb for s in samples]
+        swap_y = [s.swap_used_mb for s in samples if s.swap_used_mb is not None]
+        ax2.plot(tx, ram_y, color="#000000", linewidth=1.1, label="RAM Used (MB)")
+        if len(swap_y) == len(tx):
+            ax2.plot(tx, swap_y, color="#666666", linestyle=":", linewidth=1.2, label="Swap (MB)")
+    ax2.set_title("System RAM and Swap During Drift Run", fontsize=9.5, fontweight="bold")
+    ax2.set_xlabel("Elapsed Time (s)")
+    ax2.set_ylabel("Memory (MB)")
+    ax2.grid(True, linestyle="--", linewidth=0.5, color="#BFBFBF")
+    ax2.legend(fontsize=7.5, frameon=True, edgecolor="#BFBFBF")
 
     fig.tight_layout()
     out = Path(path)

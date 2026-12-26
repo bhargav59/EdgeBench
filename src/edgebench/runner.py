@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import time
 import uuid
 from collections.abc import Sequence
 
@@ -13,9 +14,16 @@ import psutil
 from edgebench.config import SuiteConfig
 from edgebench.evals import DEFAULT_EVAL_TASKS, EvalTask, score_task
 from edgebench.hardware import collect_host_info, sample_telemetry
-from edgebench.models import BenchmarkRun, EvalResult, RequestRecord, StageSummary, TelemetrySample
+from edgebench.models import (
+    BenchmarkRun,
+    DriftSummary,
+    EvalResult,
+    RequestRecord,
+    StageSummary,
+    TelemetrySample,
+)
 from edgebench.ollama import OllamaClient
-from edgebench.stats import summarize_stage
+from edgebench.stats import summarize_drift, summarize_stage
 from edgebench.store import SQLiteStore
 
 DEFAULT_PROMPTS: tuple[tuple[str, str], ...] = (
@@ -272,3 +280,122 @@ async def run_suite(
             )
         )
     return outputs
+
+
+async def run_drift(
+    *,
+    client: OllamaClient,
+    store: SQLiteStore,
+    model: str,
+    iterations: int = 20,
+    warmup_requests: int = 1,
+    max_tokens: int = 192,
+    seed: int = 42,
+    temperature: float = 0.0,
+    telemetry_interval_s: float = 0.5,
+    prompt: str = (
+        "Explain how memory bandwidth, quantization, and KV-cache sizing govern "
+        "local LLM decode latency on unified-memory laptops."
+    ),
+    notes: str = "",
+) -> tuple[BenchmarkRun, DriftSummary, list[float], list[RequestRecord], list[TelemetrySample]]:
+    """Run sustained back-to-back generations with zero cooldown to measure drift."""
+    if iterations < 2:
+        raise ValueError("iterations must be >= 2 to measure drift")
+    if warmup_requests < 0:
+        raise ValueError("warmup_requests must be >= 0")
+
+    _, backend_version = await client.health()
+    model_digest: str | None = None
+    quantization_level: str | None = None
+    with contextlib.suppress(Exception):
+        for info in await client.list_models():
+            if info.name == model:
+                model_digest = info.digest
+                quantization_level = info.quantization_level
+                break
+
+    run_id = uuid.uuid4().hex[:12]
+    config = {
+        "mode": "drift",
+        "model": model,
+        "iterations": iterations,
+        "warmup_requests": warmup_requests,
+        "max_tokens": max_tokens,
+        "seed": seed,
+        "temperature": temperature,
+        "telemetry_interval_s": telemetry_interval_s,
+    }
+    run = BenchmarkRun(
+        run_id=run_id,
+        backend="ollama",
+        backend_version=backend_version,
+        model=model,
+        model_digest=model_digest,
+        quantization_level=quantization_level,
+        host=collect_host_info(),
+        config_json=json.dumps(config, sort_keys=True),
+        notes=notes,
+    )
+    store.create_run(run)
+
+    warmup_records: list[RequestRecord] = []
+    for idx in range(warmup_requests):
+        warmup_records.append(
+            await client.generate_stream(
+                run_id=run_id,
+                stage="warmup",
+                prompt_id="drift_warmup",
+                request_index=idx,
+                concurrency=1,
+                model=model,
+                prompt="Reply with OK.",
+                max_tokens=16,
+                seed=seed,
+                temperature=temperature,
+                is_warmup=True,
+            )
+        )
+    store.insert_requests(warmup_records)
+
+    samples: list[TelemetrySample] = []
+    stop_event = asyncio.Event()
+    sampler_task = asyncio.create_task(
+        _telemetry_loop(run_id, "drift", telemetry_interval_s, stop_event, samples)
+    )
+
+    records: list[RequestRecord] = []
+    elapsed_seconds: list[float] = []
+    t0_ns = time.perf_counter_ns()
+    try:
+        for idx in range(iterations):
+            rec = await client.generate_stream(
+                run_id=run_id,
+                stage="drift",
+                prompt_id="drift_prompt",
+                request_index=idx,
+                concurrency=1,
+                model=model,
+                prompt=prompt,
+                max_tokens=max_tokens,
+                seed=seed,
+                temperature=temperature,
+                is_warmup=False,
+            )
+            records.append(rec)
+            elapsed_seconds.append(round((time.perf_counter_ns() - t0_ns) / 1_000_000_000.0, 3))
+    finally:
+        stop_event.set()
+        await sampler_task
+
+    store.insert_requests(records)
+    store.insert_telemetry(samples)
+    summary = summarize_drift(
+        run_id=run_id,
+        model=model,
+        quantization_level=quantization_level,
+        elapsed_seconds=elapsed_seconds,
+        records=records,
+        samples=samples,
+    )
+    return run, summary, elapsed_seconds, records, samples

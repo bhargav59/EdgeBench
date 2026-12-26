@@ -19,12 +19,13 @@ from edgebench.ollama import DEFAULT_OLLAMA_URL, OllamaClient
 from edgebench.report import (
     build_report_rows,
     export_csv,
+    export_drift_plot,
     export_json,
     export_latex,
     export_markdown,
     export_tradeoff_plot,
 )
-from edgebench.runner import run_suite, run_sweep
+from edgebench.runner import run_drift, run_suite, run_sweep
 from edgebench.store import SQLiteStore
 
 app = typer.Typer(
@@ -331,6 +332,96 @@ def report(
 
     for item in written:
         console.print(f"Wrote {item}")
+
+
+@app.command()
+def drift(
+    model: str = typer.Option(..., "--model", "-m", help="Ollama model name to stress test."),
+    iterations: int = typer.Option(
+        20, "--iterations", "-i", min=2, help="Back-to-back measured generations (no cooldown)."
+    ),
+    warmup: int = typer.Option(1, "--warmup", min=0, help="Unmeasured warmup requests."),
+    max_tokens: int = typer.Option(192, "--max-tokens", min=1, help="Max tokens per iteration."),
+    seed: int = typer.Option(42, "--seed", help="Deterministic decoding seed."),
+    db_path: Annotated[
+        Path,
+        typer.Option("--db", help="SQLite output database path."),
+    ] = Path("results/raw/edgebench.db"),
+    out_dir: Annotated[
+        Path,
+        typer.Option("--out-dir", help="Output directory for drift JSON and PNG plot."),
+    ] = Path("results"),
+    ollama_url: str = typer.Option(DEFAULT_OLLAMA_URL, help="Ollama server base URL."),
+    notes: str = typer.Option("", "--notes", help="Optional experiment note."),
+) -> None:
+    """Measure sustained decode throughput and memory drift across repeated runs."""
+
+    async def _execute() -> tuple[dict[str, object], Path]:
+        async with OllamaClient(base_url=ollama_url) as client:
+            ok, _ = await client.health()
+            if not ok:
+                console.print(f"Ollama server unreachable at {ollama_url}", style="bold")
+                raise typer.Exit(code=1)
+            with SQLiteStore(db_path) as store:
+                _, summary, elapsed_s, records, samples = await run_drift(
+                    client=client,
+                    store=store,
+                    model=model,
+                    iterations=iterations,
+                    warmup_requests=warmup,
+                    max_tokens=max_tokens,
+                    seed=seed,
+                    notes=notes,
+                )
+        out_dir.mkdir(parents=True, exist_ok=True)
+        plot_path = export_drift_plot(
+            elapsed_seconds=elapsed_s,
+            records=records,
+            samples=samples,
+            summary=summary,
+            path=out_dir / "drift.png",
+        )
+        json_path = out_dir / "drift.json"
+        json_path.write_text(
+            json.dumps(
+                {
+                    "summary": summary.model_dump(),
+                    "elapsed_seconds": elapsed_s,
+                    "iterations": [
+                        {
+                            "index": r.request_index,
+                            "elapsed_s": t,
+                            "success": r.success,
+                            "ttft_ms": r.ttft_ms,
+                            "decode_tok_per_s": r.decode_tok_per_s,
+                            "total_latency_ms": r.total_latency_ms,
+                        }
+                        for t, r in zip(elapsed_s, records, strict=True)
+                    ],
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return (summary.model_dump(), plot_path)
+
+    summary_dict, plot_path = asyncio.run(_execute())
+    console.print(
+        f"[bold]Drift Run {summary_dict['run_id']}[/bold] ({model}) | "
+        f"{summary_dict['succeeded']}/{summary_dict['iterations']} ok | "
+        f"{summary_dict['duration_s']} s"
+    )
+    console.print(
+        f"  First-Q: {_fmt_num(summary_dict['tok_per_s_first_q_mean'], ' tok/s')} -> "
+        f"Last-Q: {_fmt_num(summary_dict['tok_per_s_last_q_mean'], ' tok/s')} "
+        f"({_fmt_num(summary_dict['tok_per_s_change_pct'], '%')}) | "
+        f"Slope: {_fmt_num(summary_dict['tok_per_s_slope_per_min'], ' tok/s/min')}"
+    )
+    console.print(
+        f"  RAM peak: {_fmt_num(summary_dict['ram_peak_mb'], ' MB')} | "
+        f"Swap Δ: {_fmt_num(summary_dict['swap_delta_mb'], ' MB')}"
+    )
+    console.print(f"Wrote {out_dir / 'drift.json'} and {plot_path}")
 
 
 if __name__ == "__main__":
