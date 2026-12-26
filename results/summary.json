@@ -1,0 +1,50 @@
+{
+  "rows": [
+    {
+      "run_id": "9bdaddc49531",
+      "model": "dolphin-mistral:latest",
+      "quantization_level": "Q4_0",
+      "stage": "c1",
+      "concurrency": 1,
+      "succeeded": 4,
+      "total_requests": 4,
+      "success_rate": 1.0,
+      "cold_load_ms": 4682.86,
+      "ttft_p50_ms": 285.281,
+      "ttft_p95_ms": 567.098,
+      "tpot_mean_ms": 54.605,
+      "decode_tok_per_s_mean": 18.762,
+      "e2e_p50_ms": 5406.629,
+      "e2e_p95_ms": 5859.443,
+      "ram_peak_mb": 6505.58,
+      "swap_delta_mb": 325.69,
+      "cpu_mean_percent": 24.385,
+      "eval_passed": 3,
+      "eval_total": 10,
+      "eval_accuracy": 0.3
+    },
+    {
+      "run_id": "9bdaddc49531",
+      "model": "dolphin-mistral:latest",
+      "quantization_level": "Q4_0",
+      "stage": "c2",
+      "concurrency": 2,
+      "succeeded": 4,
+      "total_requests": 4,
+      "success_rate": 1.0,
+      "cold_load_ms": 4682.86,
+      "ttft_p50_ms": 5748.715,
+      "ttft_p95_ms": 6140.866,
+      "tpot_mean_ms": 60.077,
+      "decode_tok_per_s_mean": 17.001,
+      "e2e_p50_ms": 11576.735,
+      "e2e_p95_ms": 11834.117,
+      "ram_peak_mb": 6467.75,
+      "swap_delta_mb": -215.69,
+      "cpu_mean_percent": 35.567,
+      "eval_passed": 3,
+      "eval_total": 10,
+      "eval_accuracy": 0.3
+    }
+  ]
+}

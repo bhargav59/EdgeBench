@@ -1,0 +1,16 @@
+{
+  "name": "m2_air_baseline",
+  "models": ["dolphin-mistral:latest"],
+  "concurrency_levels": [1, 2],
+  "requests_per_stage": 4,
+  "warmup_requests": 1,
+  "max_tokens": 96,
+  "eval_max_tokens": 64,
+  "seed": 42,
+  "temperature": 0.0,
+  "cooldown_s": 3.0,
+  "telemetry_interval_s": 0.25,
+  "measure_cold_load": true,
+  "run_evals": true,
+  "notes": "Baseline Apple M2 Air 8 GB unified memory sweep on Ollama Q4_0."
+}

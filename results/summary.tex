@@ -1,0 +1,13 @@
+\begin{table}[htbp]
+\centering
+\caption{EdgeBench Local Inference Summary}
+\label{tab:edgebench-summary}
+\begin{tabular}{lllrrrrrr}
+\toprule
+Model & Quant & Stage & Cold (ms) & TTFT p50 & tok/s & E2E p95 & RAM (MB) & Eval \\
+\midrule
+dolphin-mistral:latest & Q4\_0 & c1 & 4682.9 & 285.3 & 18.76 & 5859.4 & 6506 & 3/10 \\
+dolphin-mistral:latest & Q4\_0 & c2 & 4682.9 & 5748.7 & 17.00 & 11834.1 & 6468 & 3/10 \\
+\bottomrule
+\end{tabular}
+\end{table}
