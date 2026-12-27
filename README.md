@@ -1,6 +1,10 @@
 # EdgeBench
 
-Local LLM inference, quantization, and memory-pressure profiler built for constrained consumer hardware (starting with an 8 GB unified-memory Apple M2 MacBook Air).
+[![CI](https://github.com/bhargav59/EdgeBench/actions/workflows/ci.yml/badge.svg)](https://github.com/bhargav59/EdgeBench/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/bhargav59/EdgeBench)](https://github.com/bhargav59/EdgeBench/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-black.svg)](LICENSE)
+
+Local LLM inference, quantization, and memory-pressure profiler built for constrained consumer hardware (tested on an 8 GB unified-memory Apple M2 MacBook Air).
 
 ## Why this project exists
 
@@ -18,7 +22,7 @@ EdgeBench runs repeatable benchmark suites against local inference servers (star
 
 ## Status
 
-Milestone 4 complete: controlled quantization study (`Qwen2.5-1.5B` in `Q4_K_M` vs `Q8_0`, plus `dolphin-mistral:latest` `7B Q4_0`) and sustained zero-cooldown drift profiler (`edgebench drift`) executed on Apple M2 Air (8 GB). Artifacts live under [`results/`](results/), `Dockerfile` is checked in, and the LaTeX technical report is compiled at [`docs/EdgeBench_Technical_Report.pdf`](docs/EdgeBench_Technical_Report.pdf).
+`v1.0.0` released. Controlled quantization study (`Qwen2.5-1.5B` in `Q4_K_M` vs `Q8_0`, plus `dolphin-mistral:latest` `7B Q4_0`) and sustained zero-cooldown drift profiler (`edgebench drift`) are verified on Apple M2 Air (8 GB). Artifacts live under [`results/`](results/), `Dockerfile` is checked in, and the 3-page LaTeX technical report is compiled at [`docs/EdgeBench_Technical_Report.pdf`](docs/EdgeBench_Technical_Report.pdf).
 
 ## Controlled M2 Air results (`configs/m3_quant_pareto.json`)
 
@@ -81,6 +85,18 @@ uv run pytest
 
 See [docs/methodology.md](docs/methodology.md) for measurement definitions and experimental controls.
 
+## Repository layout
+
+```text
+src/edgebench/   # models, hardware, stats, store, ollama, config, evals, runner, report, cli
+configs/         # declarative JSON suite configs (m2_air_baseline, m3_quant_pareto)
+results/         # exported summary JSON/CSV/MD/LaTeX tables and monochrome figures
+docs/            # methodology.md, report.tex, EdgeBench_Technical_Report.pdf
+tests/           # 16 unit tests covering stats, parsers, SQLite, streaming, evals, drift
+Dockerfile       # reproducible CLI container image
+Makefile         # install, lint, test, check, report targets
+```
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Release notes: [CHANGELOG.md](CHANGELOG.md).

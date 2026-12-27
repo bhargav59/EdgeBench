@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "edgebench"
-version = "0.1.0"
+version = "1.0.0"
 description = "Reproducible local LLM inference, quantization, and memory-pressure profiler for Apple Silicon."
 readme = "README.md"
 requires-python = ">=3.11"
